@@ -1,0 +1,2030 @@
+{
+  "name": "Almaly Business FM Telegram Bot",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message",
+          "callback_query"
+        ],
+        "additionalFields": {}
+      },
+      "id": "a79c2dd8-3bae-42e7-bdbd-de4867af7e9a",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "TELEGRAM_CREDENTIAL_ID",
+          "name": "TELEGRAM_CREDENTIAL_ID"
+        }
+      },
+      "webhookId": "06b6b545-3acd-40f3-aea5-69cb3240ab0a"
+    },
+    {
+      "parameters": {
+        "jsCode": "const update = $json;\n\nconst message = update.message || null;\nconst callback = update.callback_query || null;\nconst from = callback?.from || message?.from || {};\nconst chatId = callback?.message?.chat?.id || message?.chat?.id || null;\nconst rawText = String(message?.text || '').trim();\nconst username = String(from?.username || '').trim().toLowerCase();\nconst rawAction = callback?.data ? String(callback.data).trim().toLowerCase() : '';\n\nlet action = 'menu';\nif (rawAction) {\n  action = rawAction;\n} else if (rawText.startsWith('/start')) {\n  action = 'start';\n}\n\nconst allowedActions = new Set(['start', 'menu', 'reg', 'reg_cancel', 'program', 'transfer', 'hotel', 'dresscode', 'faq', 'contacts', 'radio', 'speaker_question']);\nif (!allowedActions.has(action)) action = 'menu';\n\nreturn [{\n  json: {\n    rawUpdate: update,\n    updateType: callback ? 'callback_query' : 'message',\n    isCallback: Boolean(callback),\n    callbackQueryId: callback?.id || '',\n    callbackData: callback?.data || '',\n    messageText: rawText,\n    action,\n    chatId,\n    userId: from?.id || null,\n    botToken: '8372965745:AAFR8EUfge9T3Jt7iiW0HeGsyTZUX3IMLcw',\n    username,\n    firstName: from?.first_name || '',\n    lastName: from?.last_name || '',\n    languageCode: from?.language_code || '',\n    chatType: callback?.message?.chat?.type || message?.chat?.type || ''\n  }\n}];"
+      },
+      "id": "c69eaee5-f0f5-4e16-9755-8fd595286879",
+      "name": "Normalize Update",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "method": "GET",
+        "url": "=https://sheets.googleapis.com/v4/spreadsheets/1C9bLSAKgPUvuh8Tn3ZZE3hkxbRyAkLXQ2HjyEdi-Sfg?fields=sheets.properties",
+        "options": {}
+      },
+      "id": "d619a140-56dc-4272-a846-2dc7c2792669",
+      "name": "Get Spreadsheet Metadata",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        460,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "GOOGLE_SHEETS_CREDENTIAL_ID"
+        }
+      },
+      "settings": {
+        "alwaysOutputData": true,
+        "onError": "continueRegularOutput"
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const normalized = $('Normalize Update').item.json;\nconst metadata = $json || {};\n\nconst config = {\n  spreadsheetId: '1C9bLSAKgPUvuh8Tn3ZZE3hkxbRyAkLXQ2HjyEdi-Sfg',\n  primarySheetName: 'Участники',\n  fallbackSheetNames: ['Participants'],\n  requestSheetName: 'Регистрации',\n  requestFallbackSheetNames: ['Registrations', 'Registration Requests']\n};\n\nconst sheets = Array.isArray(metadata.sheets) ? metadata.sheets : [];\nconst availableTitles = sheets\n  .map(sheet => sheet?.properties?.title)\n  .filter(Boolean);\n\nconst participantCandidates = [config.primarySheetName, ...config.fallbackSheetNames];\nconst selectedParticipantSheetName = participantCandidates.find(candidate => availableTitles.includes(candidate))\n  || availableTitles[0]\n  || config.primarySheetName;\n\nconst requestCandidates = [config.requestSheetName, ...config.requestFallbackSheetNames];\nconst selectedRequestSheetName = requestCandidates.find(candidate => availableTitles.includes(candidate))\n  || availableTitles.find(title => title !== selectedParticipantSheetName)\n  || config.requestSheetName;\n\nfunction quoteSheetTitle(title) {\n  const safeTitle = String(title || '').replace(/'/g, \"''\");\n  return `'${safeTitle}'`;\n}\n\nfunction encodeA1Range(range) {\n  return encodeURIComponent(range).replace(/'/g, '%27');\n}\n\nconst participantRange = `${quoteSheetTitle(selectedParticipantSheetName)}!A:Z`;\nconst requestRange = `${quoteSheetTitle(selectedRequestSheetName)}!A:Z`;\nconst readUrl = `https://sheets.googleapis.com/v4/spreadsheets/${config.spreadsheetId}/values:batchGet?ranges=${encodeA1Range(participantRange)}&ranges=${encodeA1Range(requestRange)}`;\n\nreturn [{\n  json: {\n    ...normalized,\n    spreadsheetId: config.spreadsheetId,\n    configuredSheetName: config.primarySheetName,\n    fallbackSheetNames: config.fallbackSheetNames,\n    configuredRequestSheetName: config.requestSheetName,\n    requestFallbackSheetNames: config.requestFallbackSheetNames,\n    availableSheetNames: availableTitles,\n    selectedParticipantSheetName,\n    selectedRequestSheetName,\n    requestSheetExists: availableTitles.includes(selectedRequestSheetName),\n    participantRange,\n    requestRange,\n    readUrl\n  }\n}];"
+      },
+      "id": "2a5a54e7-4792-4b5d-8b6e-e199f1b5fcf1",
+      "name": "Build Sheet Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        700,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "method": "GET",
+        "url": "={{ $json.readUrl }}",
+        "options": {}
+      },
+      "id": "2028d686-7e30-40f2-8c3a-7db9797aef29",
+      "name": "Read Sheet Values",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        940,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "GOOGLE_SHEETS_CREDENTIAL_ID"
+        }
+      },
+      "settings": {
+        "alwaysOutputData": true,
+        "onError": "continueRegularOutput"
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const normalized = $('Normalize Update').item.json;\nconst sheetRequest = $('Build Sheet Request').item.json;\nconst valuesResponse = $json || {};\n\nconst config = {\n  eventName: 'Almaly Business FM',\n  eventDates: '28–30 апреля 2026',\n  botToken: normalized.botToken || '8372965745:AAFR8EUfge9T3Jt7iiW0HeGsyTZUX3IMLcw',\n  botUsername: 'REPLACE_BOT_USERNAME',\n  webhookBaseUrl: 'https://arshat.app.n8n.cloud',\n  spreadsheetId: '1C9bLSAKgPUvuh8Tn3ZZE3hkxbRyAkLXQ2HjyEdi-Sfg',\n  participantSheetName: sheetRequest.selectedParticipantSheetName || 'Участники',\n  requestSheetName: sheetRequest.selectedRequestSheetName || 'Регистрации',\n  dmitry: '@DmitriyAvteikin',\n  yulia: 'REPLACE_YULIA_TELEGRAM_LINK',\n  saken: 'REPLACE_SAKEN_TELEGRAM_LINK',\n  dinara: 'REPLACE_DINARA_TELEGRAM_LINK',\n  channelLink: 'REPLACE_CHANNEL_LINK',\n  radioLink: 'https://t.me/almalybusinessfm',\n  radioLandingLink: 'REPLACE_RADIO_LANDING_LINK',\n  speakerQuestionLink: 'REPLACE_SPEAKER_QUESTION_LINK',\n  hotelPhotoFileId: 'REPLACE_HOTEL_PHOTO_FILE_ID',\n  dresscodePhotoFileId: 'REPLACE_DRESSCODE_PHOTO_FILE_ID',\n  approvalChatId: 'REPLACE_APPROVAL_CHAT_ID'\n};\n\nconst participantHeaderOrder = [\n  'username',\n  'registered',\n  'full_name',\n  'company',\n  'flight_out',\n  'flight_back',\n  'ground_transfer',\n  'car_almaty',\n  'car_oskemen_ridder',\n  'hotel',\n  'room',\n  'telegram_user_id',\n  'telegram_chat_id',\n  'telegram_username',\n  'approval_notified'\n];\n\nconst requestHeaderOrder = [\n  'request_id',\n  'created_at',\n  'updated_at',\n  'request_type',\n  'status',\n  'approval_status',\n  'telegram_user_id',\n  'telegram_chat_id',\n  'telegram_username',\n  'full_name',\n  'company',\n  'participant_row',\n  'reg_step',\n  'draft_full_name',\n  'draft_company',\n  'approval_notified',\n  'notes'\n];\n\nfunction htmlEscape(value) {\n  return String(value ?? '')\n    .replace(/&/g, '&amp;')\n    .replace(/</g, '&lt;')\n    .replace(/>/g, '&gt;')\n    .replace(/\"/g, '&quot;');\n}\n\nfunction quoteSheetTitle(title) {\n  const safeTitle = String(title || '').replace(/'/g, \"''\");\n  return `'${safeTitle}'`;\n}\n\nfunction encodeA1Range(range) {\n  return encodeURIComponent(range).replace(/'/g, '%27');\n}\n\nfunction normalizeTelegramTarget(value) {\n  const raw = String(value || '').trim();\n  if (!raw) return '';\n  if (/^https?:\\/\\//i.test(raw)) return raw;\n  if (/^t\\.me\\//i.test(raw)) return `https://${raw}`;\n  if (raw.startsWith('@')) return `https://t.me/${raw.slice(1)}`;\n  return `https://t.me/${raw}`;\n}\n\nfunction isPlaceholderValue(value) {\n  return String(value || '').trim().toUpperCase().startsWith('REPLACE_');\n}\n\nfunction normalizeUsername(value) {\n  return String(value || '').trim().replace(/^@/, '').toLowerCase();\n}\n\nfunction normalizeNumberString(value) {\n  if (value === null || value === undefined || value === '') return '';\n  return String(value).trim();\n}\n\nfunction normalizeKey(value) {\n  return String(value || '')\n    .trim()\n    .toLowerCase()\n    .replace(/ё/g, 'е')\n    .replace(/[^a-zа-я0-9]+/gi, '_')\n    .replace(/^_+|_+$/g, '');\n}\n\nfunction normalizeTextKey(value) {\n  return String(value || '')\n    .trim()\n    .toLowerCase()\n    .replace(/\\s+/g, ' ');\n}\n\nfunction isTruthyFlag(value) {\n  return ['TRUE', '1', 'YES', 'Y', 'ДА', 'APPROVED', 'COMPLETE', 'COMPLETED'].includes(String(value || '').trim().toUpperCase());\n}\n\nfunction isPendingFlag(value) {\n  return ['PENDING', 'WAITING', 'IN_REVIEW', 'REQUESTED', 'SUBMITTED', 'NEW', 'НА РАССМОТРЕНИИ', 'ОЖИДАЕТ'].includes(String(value || '').trim().toUpperCase());\n}\n\nfunction isDraftFlag(value) {\n  return ['DRAFT', 'IN_PROGRESS', 'AWAITING_FULL_NAME', 'AWAITING_COMPANY', 'STARTED', 'STEP_1', 'STEP_2'].includes(String(value || '').trim().toUpperCase());\n}\n\nfunction getValueRanges(payload) {\n  if (Array.isArray(payload.valueRanges)) return payload.valueRanges;\n  if (Array.isArray(payload.values)) return [{ range: sheetRequest.participantRange, values: payload.values }];\n  return [];\n}\n\nfunction rowsFromRange(rangePayload, fallbackHeaders = []) {\n  const values = Array.isArray(rangePayload?.values) ? rangePayload.values : [];\n  if (!values.length) {\n    return { headers: Array.isArray(fallbackHeaders) ? fallbackHeaders : [], rows: [] };\n  }\n\n  const maxLength = Math.max(\n    Array.isArray(fallbackHeaders) ? fallbackHeaders.length : 0,\n    ...values.map(row => Array.isArray(row) ? row.length : 0)\n  );\n  const headers = Array.from({ length: maxLength }, (_, index) => {\n    const rawHeader = values[0][index];\n    const fallbackHeader = Array.isArray(fallbackHeaders) ? fallbackHeaders[index] : '';\n    return String(rawHeader || fallbackHeader || `column_${index + 1}`).trim();\n  });\n  const headerKeys = headers.map(header => normalizeKey(header));\n  const rows = values.slice(1).map((row, index) => {\n    const mapped = {};\n    headers.forEach((header, headerIndex) => {\n      mapped[header] = row[headerIndex] ?? '';\n    });\n    headerKeys.forEach((headerKey, headerIndex) => {\n      if (headerKey && !(headerKey in mapped)) {\n        mapped[headerKey] = row[headerIndex] ?? '';\n      }\n    });\n    mapped.__rowIndex = index + 2;\n    return mapped;\n  });\n\n  return { headers, rows };\n}\n\nfunction getRowValue(row, candidates) {\n  for (const candidate of candidates) {\n    if (candidate in row && row[candidate] !== '') return row[candidate];\n    const normalizedCandidate = normalizeKey(candidate);\n    if (normalizedCandidate in row && row[normalizedCandidate] !== '') return row[normalizedCandidate];\n  }\n  return '';\n}\n\nfunction buildRequestRecord(requestType, status, fullNameValue, companyValue, participantRowIndex, noteLines = [], extra = {}) {\n  const now = new Date().toISOString();\n  const requestId = `req_${normalized.userId || normalized.chatId || normalized.username || 'anon'}_${Date.now()}`;\n  const noteText = noteLines.filter(Boolean).join(' | ');\n  return {\n    request_id: requestId,\n    created_at: now,\n    updated_at: now,\n    request_type: requestType,\n    status,\n    approval_status: status === 'approved' ? 'approved' : 'pending',\n    telegram_user_id: normalizeNumberString(normalized.userId),\n    telegram_chat_id: normalizeNumberString(normalized.chatId),\n    telegram_username: normalized.username || '',\n    full_name: fullNameValue || '',\n    company: companyValue || '',\n    participant_row: participantRowIndex ? String(participantRowIndex) : '',\n    reg_step: '',\n    draft_full_name: '',\n    draft_company: '',\n    approval_notified: 'FALSE',\n    notes: noteText,\n    ...extra\n  };\n}\n\nfunction mapRecordToValues(headers, record) {\n  const effectiveHeaders = Array.isArray(headers) && headers.length ? headers : requestHeaderOrder;\n  return effectiveHeaders.map(header => {\n    const direct = record[header];\n    if (direct !== undefined) return direct;\n    const normalizedHeader = normalizeKey(header);\n    return record[normalizedHeader] ?? '';\n  });\n}\n\nconst valueRanges = getValueRanges(valuesResponse);\n\nfunction normalizeSheetTitle(value) {\n  return String(value || '').trim().replace(/^'/, '').replace(/'$/, '');\n}\n\nfunction getSheetTitleFromRange(rangeValue) {\n  const raw = String(rangeValue || '').trim();\n  const separatorIndex = raw.indexOf('!');\n  const title = separatorIndex >= 0 ? raw.slice(0, separatorIndex) : raw;\n  return normalizeSheetTitle(title);\n}\n\nfunction findRangePayload(sheetName, fallbackIndex = null) {\n  const normalizedSheetName = normalizeSheetTitle(sheetName);\n  const match = valueRanges.find(range => getSheetTitleFromRange(range.range) === normalizedSheetName);\n  if (match) return match;\n  return Number.isInteger(fallbackIndex) ? (valueRanges[fallbackIndex] || {}) : {};\n}\n\nconst participantRangePayload = findRangePayload(sheetRequest.selectedParticipantSheetName, 0);\nconst requestRangePayload = findRangePayload(sheetRequest.selectedRequestSheetName);\n\nconst participantData = rowsFromRange(participantRangePayload, participantHeaderOrder);\nconst requestData = rowsFromRange(requestRangePayload, requestHeaderOrder);\n\nconst participantRows = participantData.rows;\nconst requestRows = requestData.rows;\n\nconst normalizedLookupUsername = normalizeUsername(normalized.username);\nconst lookupUserId = normalizeNumberString(normalized.userId);\nconst lookupChatId = normalizeNumberString(normalized.chatId);\nconst lookupFullName = normalizeTextKey(`${normalized.firstName || ''} ${normalized.lastName || ''}`);\n\nconst participant = participantRows.find(row => {\n  const rowUsername = normalizeUsername(getRowValue(row, ['username', 'telegram_username', 'telegram']));\n  const rowUserId = normalizeNumberString(getRowValue(row, ['telegram_user_id', 'user_id']));\n  const rowChatId = normalizeNumberString(getRowValue(row, ['telegram_chat_id', 'chat_id']));\n  return Boolean(\n    (normalizedLookupUsername && rowUsername && rowUsername === normalizedLookupUsername)\n    || (lookupUserId && rowUserId && rowUserId === lookupUserId)\n    || (lookupChatId && rowChatId && rowChatId === lookupChatId)\n  );\n}) || null;\n\nconst found = Boolean(participant);\nconst registered = found && (\n  isTruthyFlag(getRowValue(participant, ['registered', 'is_registered']))\n  || isTruthyFlag(getRowValue(participant, ['approval_status', 'status']))\n);\n\nconst matchingRequests = requestRows\n  .filter(row => {\n    const rowUsername = normalizeUsername(getRowValue(row, ['telegram_username', 'username']));\n    const rowUserId = normalizeNumberString(getRowValue(row, ['telegram_user_id', 'user_id']));\n    const rowChatId = normalizeNumberString(getRowValue(row, ['telegram_chat_id', 'chat_id']));\n    const rowFullName = normalizeTextKey(getRowValue(row, ['full_name', 'draft_full_name', 'name']));\n    return Boolean(\n      (normalizedLookupUsername && rowUsername && rowUsername === normalizedLookupUsername)\n      || (lookupUserId && rowUserId && rowUserId === lookupUserId)\n      || (lookupChatId && rowChatId && rowChatId === lookupChatId)\n      || (!normalizedLookupUsername && !lookupUserId && !lookupChatId && lookupFullName && rowFullName && rowFullName === lookupFullName)\n    );\n  })\n  .sort((a, b) => Number(b.__rowIndex || 0) - Number(a.__rowIndex || 0));\n\nconst existingRequest = matchingRequests[0] || null;\nconst existingRequestStatus = String(getRowValue(existingRequest || {}, ['status', 'approval_status']) || '').trim();\nconst existingRequestStep = String(getRowValue(existingRequest || {}, ['reg_step']) || '').trim();\nconst existingRequestDraft = Boolean(existingRequest) && (isDraftFlag(existingRequestStatus) || Boolean(existingRequestStep));\nconst existingRequestPending = Boolean(existingRequest) && isPendingFlag(getRowValue(existingRequest, ['approval_status', 'status']));\nconst existingRequestApproved = Boolean(existingRequest) && isTruthyFlag(getRowValue(existingRequest, ['approval_status', 'status']));\nconst approvalNotified = Boolean(existingRequest) && isTruthyFlag(getRowValue(existingRequest, ['approval_notified']));\n\nconst dmitryUrl = normalizeTelegramTarget(config.dmitry);\nconst yuliaUrl = normalizeTelegramTarget(config.yulia);\nconst sakenUrl = normalizeTelegramTarget(config.saken);\nconst dinaraUrl = normalizeTelegramTarget(config.dinara);\nconst channelUrl = normalizeTelegramTarget(config.channelLink);\nconst radioUrl = normalizeTelegramTarget(config.radioLink);\n\nconst menuKeyboard = {\n  inline_keyboard: [\n    [\n      { text: '📋 Инфо участника', callback_data: 'reg' },\n      { text: '📅 Адженда', callback_data: 'program' }\n    ],\n    [\n      { text: '🚌 Трансфер', callback_data: 'transfer' },\n      { text: '🏨 Отель', callback_data: 'hotel' }\n    ],\n    [\n      { text: '👔 Дресс-код', callback_data: 'dresscode' },\n      { text: '❓ FAQ', callback_data: 'faq' }\n    ],\n    [\n      { text: '📞 Контакты', callback_data: 'contacts' },\n      { text: '🎤 Вопрос спикеру', callback_data: 'speaker_question' }\n    ],\n    [\n      { text: '📻 Радиостанция Almaly Business FM 196.6', callback_data: 'radio' }\n    ]\n  ]\n};\n\nconst limitedMenuKeyboard = {\n  inline_keyboard: [\n    [\n      { text: '📋 Инфо участника', callback_data: 'reg' }\n    ]\n  ]\n};\n\nconst backKeyboard = {\n  inline_keyboard: [\n    [\n      { text: '← Главное меню', callback_data: 'menu' }\n    ]\n  ]\n};\n\nconst cancelRegistrationKeyboard = {\n  inline_keyboard: [\n    [\n      { text: '✖️ Отменить регистрацию', callback_data: 'reg_cancel' }\n    ]\n  ]\n};\n\nconst fullName = htmlEscape(getRowValue(participant || {}, ['full_name', 'name']) || '');\nconst company = htmlEscape(getRowValue(participant || {}, ['company', 'organization']) || '');\nconst flightOut = htmlEscape(getRowValue(participant || {}, ['flight_out', 'flight_to']) || '—');\nconst flightBack = htmlEscape(getRowValue(participant || {}, ['flight_back', 'flight_return']) || '—');\nconst groundTransfer = htmlEscape(getRowValue(participant || {}, ['ground_transfer', 'ground_transfer_details']) || '—');\nconst carAlmaty = htmlEscape(getRowValue(participant || {}, ['car_almaty', 'almaty_car']) || '—');\nconst carOskemenRidder = htmlEscape(getRowValue(participant || {}, ['car_oskemen_ridder', 'car_ridder', 'ridder_car', 'car_ust_kamenogorsk_ridder']) || '—');\nconst hotel = htmlEscape(getRowValue(participant || {}, ['hotel', 'hotel_name']) || '—');\nconst room = htmlEscape(getRowValue(participant || {}, ['room', 'room_number']) || '—');\nconst firstName = htmlEscape(normalized.firstName || '');\nconst channelLabel = htmlEscape(config.channelLink);\nconst greetingName = fullName || firstName || 'участник';\nconst accessRestricted = (found && !registered) || (!found && !existingRequestApproved);\nconst restrictedText = found && !registered\n  ? `<b>Доступ ограничен</b>\\n\\nВаша заявка еще не подтверждена модератором.\\nПосле подтверждения регистрации доступ к информации будет открыт.`\n  : `<b>Доступ ограничен</b>\\n\\nДля просмотра информации по мероприятию сначала необходимо завершить регистрацию.\\n\\nПожалуйста, откройте раздел <b>«Инфо участника»</b>.`;\n\nlet startText = '';\nif (found && registered) {\n  startText = `<b>Добро пожаловать!</b>\\n\\nОфициальный бот мероприятия Almaly Business FM.\\n\\nДобро пожаловать в официальный бот годового собрания холдинга «Алмалы»\\nAlmaly Business FM\\n📅 28-30 апреля 2026\\n📍 Риддер, Казахстан\\n\\nЗдравствуйте, ${fullName}. Ваше участие подтверждено, доступ к разделам открыт.`;\n} else if (found && !registered) {\n  startText = `<b>Добро пожаловать!</b>\\n\\nОфициальный бот мероприятия Almaly Business FM.\\n\\nЗдравствуйте${firstName ? ', ' + firstName : ''}.\\n<b>⏳ Ваша заявка находится на проверке.</b>\\n\\nПосле подтверждения модератором доступ к полной информации откроется автоматически.`;\n} else if (existingRequestPending) {\n  startText = `<b>Добро пожаловать!</b>\\n\\nОфициальный бот мероприятия Almaly Business FM.\\n\\nВаша заявка на регистрацию уже получена и находится на рассмотрении.\\n\\nКак только организаторы подтвердят доступ, информация по мероприятию станет доступна в этом боте.`;\n} else if (existingRequestDraft) {\n  startText = `<b>Добро пожаловать!</b>\\n\\nОфициальный бот мероприятия Almaly Business FM.\\n\\nВы начали регистрацию, но еще не завершили её.\\nОткройте раздел <b>«Инфо участника»</b>, чтобы продолжить.`;\n} else {\n  startText = `<b>Добро пожаловать!</b>\\n\\nОфициальный бот мероприятия Almaly Business FM.\\n\\nДобро пожаловать в официальный бот годового собрания холдинга «Алмалы»\\nAlmaly Business FM\\n📅 28-30 апреля 2026\\n📍 Риддер, Казахстан\\n\\nЗдесь вы найдете всю необходимую информацию о мероприятии: программа, логистика, детали участия и многое другое.\\n\\nДля продолжения пройдите пожалуйста регистрацию.`;\n}\n\nlet regText = '';\nif (found && registered) {\n  regText = `<b>✅ Вы в списке участников</b>\\n\\n👤 ${fullName}\\n🏢 ${company}\\n✈️ Туда: ${flightOut}\\n✈️ Обратно: ${flightBack}\\n🏨 Отель: ${hotel}, номер: ${room}`;\n} else if (found && !registered) {\n  regText = existingRequestPending\n    ? `<b>⏳ Заявка уже отправлена</b>\\n\\nМы уже передали ваш запрос организаторам. После подтверждения доступ откроется автоматически.\\n\\nЕсли нужна срочная помощь, обратитесь к координатору → <a href=\"${dmitryUrl}\">Дмитрий</a>.`\n    : `<b>⏳ Регистрация не завершена</b>\\n\\nНажмите кнопку ниже, чтобы отправить запрос на активацию доступа.`;\n} else if (existingRequestPending) {\n  regText = `<b>⏳ Заявка уже отправлена</b>\\n\\nМы получили вашу заявку и передали её организаторам. Пожалуйста, дождитесь подтверждения.\\n\\nЕсли нужно ускорить проверку, обратитесь к координатору → <a href=\"${dmitryUrl}\">Дмитрий</a>.`;\n} else if (existingRequestDraft) {\n  regText = existingRequestStep === 'awaiting_company'\n    ? `<b>Регистрация не завершена</b>\\n\\nВы уже указали имя. Нажмите кнопку ниже, чтобы продолжить и отправить название компании.`\n    : `<b>Регистрация не завершена</b>\\n\\nНажмите кнопку ниже, чтобы продолжить регистрацию.`;\n} else {\n  regText = `<b>Регистрация</b>\\n\\nЧтобы получить доступ к информации по мероприятию, нужно пройти короткую регистрацию.\\n\\nНажмите кнопку ниже, и бот попросит указать ваше имя и компанию.`;\n}\n\nconst programText = `<b>📅 Адженда Almaly Business FM 2026</b>\\n\\n<b>28 апреля — заезд</b>\\n📍 Отель Берлога\\n14:00 Заселение\\n15:00–18:00 Бизнес-тренинг\\n19:00 Ужин\\n\\n<b>29 апреля — основной день</b>\\n📍 Отель Алтай\\n09:00 Регистрация\\n09:40 Открытие — Almaly Business FM\\n10:10 Главный ролик года\\n10:20 ФК Кайрат: путь в ЛЧ\\n10:50 Целинный: итоги\\n11:30 Лучшие результаты\\n12:00 Новые практики (Kaizen / AI)\\n13:00 Обед\\n15:00 Kaizen OBEYA\\n16:45 Профессиональные команды\\n17:20 Системы управления\\n18:30 Финал + Q&amp;A\\n19:30 Welcome drink\\n20:00 🎉 Банкет + День рождения\\n\\n<b>30 апреля — отъезд</b>\\n09:00 Завтрак\\n11:00 Трансфер → УКК\\n16:00 Вылет Алматы`;\n\nlet transferText = '';\nif (found) {\n  transferText = `<b>Трансфер</b>\\n\\nЗдравствуйте, ${greetingName}.\\n\\nВаша информация по логистике:\\n• Перелёт туда: ${flightOut}\\n• Перелёт обратно: ${flightBack}\\n• Общий наземный трансфер (аэропорт/город): ${groundTransfer}\\n• Индивидуальная автомашина в Алматы: ${carAlmaty}\\n• Индивидуальная автомашина на участке Усть-Каменогорск / Риддер: ${carOskemenRidder}\\n\\nЕсли у вас есть изменения или вопросы, свяжитесь с организаторами → <a href=\"${sakenUrl}\">Сакен</a>.`;\n} else {\n  transferText = `<b>Трансфер</b>\\n\\nЗдесь публикуются данные по логистике: перелёты, общий наземный трансфер и индивидуальные автомашины.\\n\\n• Перелёт туда: по разделу «Адженда» и вашим данным после подтверждения\\n• Перелёт обратно: по разделу «Адженда» и вашим данным после подтверждения\\n• Общий наземный трансфер: аэропорт / город\\n• Индивидуальная автомашина в Алматы: назначается организаторами\\n• Индивидуальная автомашина Усть-Каменогорск / Риддер: назначается организаторами\\n\\nЕсли по маршруту нужны уточнения, свяжитесь с организаторами → <a href=\"${sakenUrl}\">Сакен</a>.`;\n}\n\nlet hotelText = '';\nif (found) {\n  hotelText = `<b>Отель</b>\\n\\nЗдравствуйте, ${greetingName}.\\n\\nВаша информация по размещению:\\n• Отель: ${hotel}\\n• Номер: ${room}\\n\\n📷 Фото отеля будет добавлено организаторами (TODO: ${htmlEscape(config.hotelPhotoFileId)}).\\n\\nЕсли у вас есть вопросы по размещению, свяжитесь с организаторами → <a href=\"${dinaraUrl}\">Динара</a>.`;\n} else {\n  hotelText = `<b>🏨 Размещение</b>\\n\\n<b>28 апреля — Отель Берлога</b>\\nРиддер, ул. Лесная 1\\nЗаселение с 14:00\\n\\n<b>29–30 апреля — Отель Алтай</b>\\nРиддер, пр. Ленина 52\\nДеловая программа и банкет\\n\\nПо вопросам заселения → <a href=\"${dinaraUrl}\">Динара</a>\\n\\n📷 Фото отеля будет добавлено организаторами (TODO: ${htmlEscape(config.hotelPhotoFileId)}).`;\n}\n\nconst dresscodeText = `<b>👔 Дресс-код</b>\\n\\n<b>28 апр (тренинг):</b> Smart casual\\n<b>29 апр (день):</b> Business formal\\n<b>29 апр (банкет):</b> Cocktail\\n\\nКорпоративный цвет Almaly — фиолетовый 💜\\n\\n🖼 Визуальные примеры dress code будут добавлены организаторами (TODO: ${htmlEscape(config.dresscodePhotoFileId)}).`;\n\nconst faqText = `<b>❓ Частые вопросы</b>\\n\\n<b>Как добраться?</b>\\nСмотрите раздел <b>«Трансфер»</b>: там публикуются перелёты, наземный трансфер и автомашины.\\n\\n<b>Где посмотреть расписание?</b>\\nОткройте раздел <b>«Адженда»</b>.\\n\\n<b>Где посмотреть размещение?</b>\\nОткройте раздел <b>«Отель»</b>.\\n\\n<b>Что взять с собой?</b>\\nДеловой костюм, вечерний наряд, удобная обувь для тренинга.\\n\\n<b>Wi‑Fi на площадке?</b>\\nДа, в обоих отелях и в зале.\\n\\n<b>Можно взять гостя?</b>\\nМероприятие только для участников списка.\\n\\n<b>Другой вопрос?</b>\\nОткройте раздел <b>«Контакты»</b> или напишите координатору → <a href=\"${dmitryUrl}\">Дмитрий</a>.`;\n\nconst contactsText = `<b>📞 Контакты организаторов</b>\\n\\n🎯 <b>Координация:</b> <a href=\"${dmitryUrl}\">Дмитрий</a>\\n✈️ <b>Перелёт:</b> <a href=\"${yuliaUrl}\">Юлия</a>\\n🚌 <b>Трансфер:</b> <a href=\"${sakenUrl}\">Сакен</a>\\n🏨 <b>Расселение:</b> <a href=\"${dinaraUrl}\">Динара</a>\\n\\n📻 Канал: <a href=\"${channelUrl}\">${channelLabel}</a>`;\n\nconst menuText = accessRestricted\n  ? `<b>Главное меню</b>\\n\\nДля доступа к информации по мероприятию сначала завершите раздел «Инфо участника».`\n  : `<b>Главное меню</b>\\n\\nВыберите нужный раздел.`;\n\nconst radioLandingUrl = isPlaceholderValue(config.radioLandingLink) ? normalizeTelegramTarget(config.radioLink) : normalizeTelegramTarget(config.radioLandingLink);\nconst radioText = `<b>📻 Радиостанция Almaly Business FM 196.6</b>\\n\\nПерейдите на лендинг радиостанции для эфиров и дополнительной информации:\\n<a href=\"${radioLandingUrl}\">${htmlEscape(radioLandingUrl || 'Ссылка будет добавлена')}</a>`;\n\nconst speakerQuestionUrl = normalizeTelegramTarget(config.speakerQuestionLink);\nconst speakerQuestionText = `<b>🎤 Вопрос спикеру</b>\\n\\nЕсли вы хотите задать вопрос спикерам панельной сессии, отправьте его организаторам по ссылке ниже.\\n\\n<a href=\"${speakerQuestionUrl}\">${htmlEscape(config.speakerQuestionLink)}</a>`;\n\nconst effectiveMenuKeyboard = accessRestricted ? limitedMenuKeyboard : menuKeyboard;\nconst gatedText = accessRestricted ? restrictedText : null;\n\nconst defaultRegKeyboard = (found || existingRequestPending)\n  ? backKeyboard\n  : {\n      inline_keyboard: [\n        [{ text: existingRequestDraft ? '▶️ Продолжить регистрацию' : '📝 Начать регистрацию', callback_data: 'reg' }],\n        [{ text: '← Главное меню', callback_data: 'menu' }]\n      ]\n    };\n\nreturn [{\n  json: {\n    ...normalized,\n    config,\n    sheetRequest,\n    availableSheetNames: sheetRequest.availableSheetNames || [],\n    selectedParticipantSheetName: sheetRequest.selectedParticipantSheetName || config.participantSheetName,\n    selectedRequestSheetName: sheetRequest.selectedRequestSheetName || config.requestSheetName,\n    requestSheetExists: Boolean(sheetRequest.requestSheetExists),\n    participantHeaderOrder,\n    participantHeaders: participantData.headers,\n    requestHeaders: requestData.headers,\n    participantRows,\n    requestRows,\n    participant: participant || {},\n    participantFound: found,\n    participantRegistered: registered,\n    participantRowIndex: participant?.__rowIndex || null,\n    existingRequest: existingRequest || {},\n    existingRequestFound: Boolean(existingRequest),\n    existingRequestPending,\n    existingRequestApproved,\n    existingRequestDraft,\n    existingRequestStep,\n    approvalNotified,\n    requestHeaderOrder,\n    botToken: config.botToken,\n    menuKeyboard: JSON.stringify(effectiveMenuKeyboard),\n    backKeyboard: JSON.stringify(backKeyboard),\n    cancelRegistrationKeyboard: JSON.stringify(cancelRegistrationKeyboard),\n    defaultRegKeyboard: JSON.stringify(defaultRegKeyboard),\n    text_start: startText,\n    text_menu: menuText,\n    text_reg: regText,\n    text_program: gatedText || programText,\n    text_transfer: gatedText || transferText,\n    text_hotel: gatedText || hotelText,\n    text_dresscode: gatedText || dresscodeText,\n    text_faq: gatedText || faqText,\n    text_contacts: gatedText || contactsText,\n    text_radio: gatedText || radioText,\n    text_speaker_question: gatedText || speakerQuestionText,\n    requestTemplates: {\n      headerRow: requestHeaderOrder,\n      buildExistingParticipantRequest: buildRequestRecord(\n        'existing_participant_access',\n        'pending',\n        getRowValue(participant || {}, ['full_name', 'name']) || normalized.firstName || '',\n        getRowValue(participant || {}, ['company', 'organization']) || '',\n        participant?.__rowIndex || '',\n        [`source=participant_sheet:${sheetRequest.selectedParticipantSheetName || config.participantSheetName}`]\n      )\n    },\n    requestUtilities: {\n      appendUrl: `https://sheets.googleapis.com/v4/spreadsheets/${config.spreadsheetId}/values/${encodeA1Range(`${quoteSheetTitle(sheetRequest.selectedRequestSheetName || config.requestSheetName)}!A:Z`) }:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,\n      updateRangePrefix: `${quoteSheetTitle(sheetRequest.selectedRequestSheetName || config.requestSheetName)}!A`,\n      mapRecordToValues: mapRecordToValues.toString()\n    },\n    placeholders: {\n      botUsername: config.botUsername,\n      yulia: config.yulia,\n      saken: config.saken,\n      dinara: config.dinara,\n      channelLink: config.channelLink,\n      approvalChatId: config.approvalChatId,\n      radioLandingLink: config.radioLandingLink,\n      speakerQuestionLink: config.speakerQuestionLink,\n      hotelPhotoFileId: config.hotelPhotoFileId,\n      dresscodePhotoFileId: config.dresscodePhotoFileId\n    }\n  }\n}];\n"
+      },
+      "id": "04ab2368-09a5-431f-9de3-3c4137a9d45e",
+      "name": "Build Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1180,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = { ...$json };\nconst messageText = String(input.messageText || '').trim();\nconst action = String(input.action || '').trim().toLowerCase();\nconst isTextMessage = !input.isCallback && Boolean(messageText) && !messageText.startsWith('/');\nconst hasApprovalChat = !String(input.config?.approvalChatId || '').startsWith('REPLACE_') && Boolean(String(input.config?.approvalChatId || '').trim());\n\nfunction htmlEscape(value) {\n  return String(value ?? '')\n    .replace(/&/g, '&amp;')\n    .replace(/</g, '&lt;')\n    .replace(/>/g, '&gt;')\n    .replace(/\"/g, '&quot;');\n}\n\nfunction quoteSheetTitle(title) {\n  const safeTitle = String(title || '').replace(/'/g, \"''\");\n  return `'${safeTitle}'`;\n}\n\nfunction encodeA1Range(range) {\n  return encodeURIComponent(range).replace(/'/g, '%27');\n}\n\nfunction normalizeUsername(value) {\n  return String(value || '').trim().replace(/^@/, '').toLowerCase();\n}\n\nfunction normalizeNumberString(value) {\n  if (value === null || value === undefined || value === '') return '';\n  return String(value).trim();\n}\n\nfunction normalizeKey(value) {\n  return String(value || '')\n    .trim()\n    .toLowerCase()\n    .replace(/ё/g, 'е')\n    .replace(/[^a-zа-я0-9]+/gi, '_')\n    .replace(/^_+|_+$/g, '');\n}\n\nfunction normalizeTextKey(value) {\n  return String(value || '')\n    .trim()\n    .toLowerCase()\n    .replace(/\\s+/g, ' ');\n}\n\nfunction isTruthyFlag(value) {\n  return ['TRUE', '1', 'YES', 'Y', 'ДА', 'APPROVED', 'COMPLETE', 'COMPLETED'].includes(String(value || '').trim().toUpperCase());\n}\n\nfunction getRowValue(row, candidates) {\n  const safeRow = row || {};\n  for (const candidate of candidates) {\n    if (candidate in safeRow && safeRow[candidate] !== '') return safeRow[candidate];\n    const normalizedCandidate = normalizeKey(candidate);\n    if (normalizedCandidate in safeRow && safeRow[normalizedCandidate] !== '') return safeRow[normalizedCandidate];\n  }\n  return '';\n}\n\nfunction mapRecordToValues(headers, record) {\n  const effectiveHeaders = Array.isArray(headers) && headers.length ? headers : (input.requestHeaderOrder || []);\n  return effectiveHeaders.map(header => {\n    const direct = record[header];\n    if (direct !== undefined) return direct;\n    const normalizedHeader = normalizeKey(header);\n    return record[normalizedHeader] ?? '';\n  });\n}\n\nfunction columnLetter(index) {\n  let n = Number(index || 1);\n  let result = '';\n  while (n > 0) {\n    const rem = (n - 1) % 26;\n    result = String.fromCharCode(65 + rem) + result;\n    n = Math.floor((n - 1) / 26);\n  }\n  return result || 'A';\n}\n\nfunction buildRequestRecord({ requestType, status = 'pending', approvalStatus, fullName, company, participantRowIndex = '', noteLines = [], extra = {} }) {\n  const now = new Date().toISOString();\n  const priorRequestId = getRowValue(input.existingRequest || {}, ['request_id']);\n  return {\n    request_id: priorRequestId || `req_${input.userId || input.chatId || input.username || 'anon'}_${Date.now()}`,\n    created_at: getRowValue(input.existingRequest || {}, ['created_at']) || now,\n    updated_at: now,\n    request_type: requestType,\n    status,\n    approval_status: approvalStatus || status,\n    telegram_user_id: normalizeNumberString(input.userId),\n    telegram_chat_id: normalizeNumberString(input.chatId),\n    telegram_username: normalizeUsername(input.username),\n    full_name: String(fullName || '').trim(),\n    company: String(company || '').trim(),\n    participant_row: participantRowIndex ? String(participantRowIndex) : '',\n    reg_step: '',\n    draft_full_name: '',\n    draft_company: '',\n    approval_notified: 'FALSE',\n    notes: noteLines.filter(Boolean).join(' | '),\n    ...extra\n  };\n}\n\nfunction buildNotificationText(record, mode) {\n  const lines = [\n    '<b>🔔 Новая заявка на регистрацию</b>',\n    '',\n    `<b>Тип:</b> ${htmlEscape(mode)}`,\n    `<b>Имя:</b> ${htmlEscape(record.full_name || record.draft_full_name || '—')}`,\n    `<b>Компания:</b> ${htmlEscape(record.company || record.draft_company || '—')}`,\n    `<b>Username:</b> ${htmlEscape(record.telegram_username ? '@' + record.telegram_username : '—')}`,\n    `<b>User ID:</b> ${htmlEscape(record.telegram_user_id || '—')}`,\n    `<b>Chat ID:</b> ${htmlEscape(record.telegram_chat_id || '—')}`,\n    `<b>Статус:</b> ${htmlEscape(record.status || 'pending')}`\n  ];\n  if (record.participant_row) {\n    lines.push(`<b>Строка участника:</b> ${htmlEscape(record.participant_row)}`);\n  }\n  return lines.join('\\n');\n}\n\nfunction buildUpdatePayload(record, rowIndex, headers) {\n  const safeHeaders = Array.isArray(headers) && headers.length ? headers : (input.requestHeaderOrder || []);\n  const range = `${quoteSheetTitle(input.selectedRequestSheetName)}!A${rowIndex}:${columnLetter(Math.max(safeHeaders.length, 1))}${rowIndex}`;\n  return {\n    url: `https://sheets.googleapis.com/v4/spreadsheets/${input.config.spreadsheetId}/values/${encodeA1Range(range)}?valueInputOption=USER_ENTERED`,\n    body: JSON.stringify({ values: [mapRecordToValues(safeHeaders, record)] })\n  };\n}\n\nfunction buildAppendPayload(record, headers) {\n  const safeHeaders = Array.isArray(headers) && headers.length ? headers : (input.requestHeaderOrder || []);\n  const rows = Array.isArray(headers) && headers.length\n    ? [mapRecordToValues(safeHeaders, record)]\n    : [safeHeaders, mapRecordToValues(safeHeaders, record)];\n  return {\n    url: `https://sheets.googleapis.com/v4/spreadsheets/${input.config.spreadsheetId}/values/${encodeA1Range(`${quoteSheetTitle(input.selectedRequestSheetName)}!A:Z`)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,\n    body: JSON.stringify({ values: rows })\n  };\n}\n\nfunction buildParticipantRecord({ fullName, company, registered = 'FALSE', approvalNotified = 'FALSE', baseRow = {} }) {\n  const usernameValue = normalizeUsername(input.username) || `chat_${normalizeNumberString(input.chatId) || normalizeNumberString(input.userId) || 'unknown'}`;\n  return {\n    username: getRowValue(baseRow, ['username']) || usernameValue,\n    registered: registered,\n    full_name: String(fullName || '').trim(),\n    company: String(company || '').trim(),\n    flight_out: getRowValue(baseRow, ['flight_out', 'flight_to']) || '',\n    flight_back: getRowValue(baseRow, ['flight_back', 'flight_return']) || '',\n    hotel: getRowValue(baseRow, ['hotel', 'hotel_name']) || '',\n    room: getRowValue(baseRow, ['room', 'room_number']) || '',\n    telegram_user_id: normalizeNumberString(input.userId),\n    telegram_chat_id: normalizeNumberString(input.chatId),\n    telegram_username: normalizeUsername(input.username),\n    approval_notified: approvalNotified\n  };\n}\n\nfunction buildParticipantUpdatePayload(record, rowIndex, headers) {\n  const safeHeaders = Array.isArray(headers) && headers.length ? headers : (input.participantHeaderOrder || []);\n  const range = `${quoteSheetTitle(input.selectedParticipantSheetName)}!A${rowIndex}:${columnLetter(Math.max(safeHeaders.length, 1))}${rowIndex}`;\n  return {\n    url: `https://sheets.googleapis.com/v4/spreadsheets/${input.config.spreadsheetId}/values/${encodeA1Range(range)}?valueInputOption=USER_ENTERED`,\n    body: JSON.stringify({ values: [mapRecordToValues(safeHeaders, record)] })\n  };\n}\n\nfunction buildParticipantAppendPayload(record, headers) {\n  const safeHeaders = Array.isArray(headers) && headers.length ? headers : (input.participantHeaderOrder || []);\n  const rows = Array.isArray(headers) && headers.length\n    ? [mapRecordToValues(safeHeaders, record)]\n    : [safeHeaders, mapRecordToValues(safeHeaders, record)];\n  return {\n    url: `https://sheets.googleapis.com/v4/spreadsheets/${input.config.spreadsheetId}/values/${encodeA1Range(`${quoteSheetTitle(input.selectedParticipantSheetName)}!A:Z`)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,\n    body: JSON.stringify({ values: rows })\n  };\n}\n\nconst participantHeaders = Array.isArray(input.participantHeaders) ? input.participantHeaders : [];\nconst requestHeaders = Array.isArray(input.requestHeaders) ? input.requestHeaders : [];\nconst existingRequest = input.existingRequest || {};\nconst existingRowIndex = existingRequest.__rowIndex || null;\nconst existingStep = String(input.existingRequestStep || getRowValue(existingRequest, ['reg_step']) || '').trim();\nconst draftFullName = String(getRowValue(existingRequest, ['draft_full_name', 'full_name']) || '').trim();\nconst implicitFullName = messageText.replace(/\\s+/g, ' ').trim();\nconst looksLikeFullName = implicitFullName.length >= 4 && /\\s+/.test(implicitFullName);\nconst result = {\n  ...input,\n  action: input.action,\n  regResponseText: input.text_reg,\n  regReplyMarkup: input.defaultRegKeyboard || input.backKeyboard,\n  shouldEnsureRequestSheet: false,\n  shouldWriteRegistration: false,\n  shouldAppendRegistration: false,\n  shouldUpdateRegistration: false,\n  shouldNotifyApproval: false,\n  approvalNotificationText: '',\n  requestAppendUrl: '',\n  requestAppendBody: '',\n  requestUpdateUrl: '',\n  requestUpdateBody: '',\n  shouldWriteParticipant: false,\n  shouldUpdateParticipant: false,\n  participantAppendUrl: '',\n  participantAppendBody: '',\n  participantUpdateUrl: '',\n  participantUpdateBody: ''\n};\n\nif (action === 'reg_cancel') {\n  result.action = 'reg';\n  if (existingRowIndex && existingStep) {\n    const cancelledRecord = {\n      ...existingRequest,\n      updated_at: new Date().toISOString(),\n      status: 'cancelled',\n      approval_status: 'cancelled',\n      reg_step: '',\n      notes: [getRowValue(existingRequest, ['notes']), 'registration_cancelled=true'].filter(Boolean).join(' | ')\n    };\n    const payload = buildUpdatePayload(cancelledRecord, existingRowIndex, requestHeaders);\n    result.shouldWriteRegistration = true;\n    result.shouldUpdateRegistration = true;\n    result.requestUpdateUrl = payload.url;\n    result.requestUpdateBody = payload.body;\n  }\n  result.regResponseText = '<b>Регистрация отменена</b>\\n\\nВы можете вернуться к регистрации в любой момент из главного меню.';\n  result.regReplyMarkup = input.defaultRegKeyboard || input.backKeyboard;\n  return [{ json: result }];\n}\n\nif (input.participantFound && input.participantRegistered) {\n  if (action === 'reg') {\n    result.action = 'reg';\n    result.regResponseText = input.text_reg;\n    result.regReplyMarkup = input.backKeyboard;\n  }\n  return [{ json: result }];\n}\n\nif (input.participantFound && !input.participantRegistered && action === 'reg') {\n  result.action = 'reg';\n  if (input.existingRequestPending) {\n    result.regResponseText = '<b>⏳ Заявка уже отправлена</b>\\n\\nВаш запрос на активацию доступа уже находится у организаторов. После подтверждения вы получите доступ к разделам бота.';\n    result.regReplyMarkup = input.backKeyboard;\n    return [{ json: result }];\n  }\n\n  const record = buildRequestRecord({\n    requestType: 'existing_participant_access',\n    status: 'pending',\n    approvalStatus: 'pending',\n    fullName: getRowValue(input.participant || {}, ['full_name', 'name']) || input.firstName || '',\n    company: getRowValue(input.participant || {}, ['company', 'organization']) || '',\n    participantRowIndex: input.participantRowIndex || '',\n    noteLines: ['source=participant_sheet', `sheet=${input.selectedParticipantSheetName || ''}`]\n  });\n\n  result.shouldEnsureRequestSheet = !input.requestSheetExists;\n  result.shouldWriteRegistration = true;\n  result.shouldAppendRegistration = !existingRowIndex;\n  result.shouldUpdateRegistration = Boolean(existingRowIndex);\n  result.shouldNotifyApproval = hasApprovalChat;\n  result.approvalNotificationText = buildNotificationText(record, 'Запрос доступа существующего участника');\n  if (existingRowIndex) {\n    const payload = buildUpdatePayload({ ...existingRequest, ...record }, existingRowIndex, requestHeaders);\n    result.requestUpdateUrl = payload.url;\n    result.requestUpdateBody = payload.body;\n  } else {\n    const payload = buildAppendPayload(record, requestHeaders);\n    result.requestAppendUrl = payload.url;\n    result.requestAppendBody = payload.body;\n  }\n  if (input.participantRowIndex) {\n    const participantRecord = buildParticipantRecord({\n      fullName: getRowValue(input.participant || {}, ['full_name', 'name']) || input.firstName || '',\n      company: getRowValue(input.participant || {}, ['company', 'organization']) || '',\n      registered: 'FALSE',\n      approvalNotified: 'FALSE',\n      baseRow: input.participant || {}\n    });\n    const participantPayload = buildParticipantUpdatePayload(participantRecord, input.participantRowIndex, participantHeaders);\n    result.shouldWriteParticipant = true;\n    result.shouldUpdateParticipant = true;\n    result.participantUpdateUrl = participantPayload.url;\n    result.participantUpdateBody = participantPayload.body;\n  }\n  result.regResponseText = '<b>✅ Запрос отправлен</b>\\n\\nМы передали ваш запрос организаторам. Как только доступ будет подтверждён, информация по мероприятию станет доступна в боте.';\n  result.regReplyMarkup = input.backKeyboard;\n  return [{ json: result }];\n}\n\nif (!input.participantFound) {\n  if (!existingStep && !input.existingRequestFound && isTextMessage && looksLikeFullName) {\n    result.action = 'reg';\n    result.shouldEnsureRequestSheet = !input.requestSheetExists;\n    const draftRecord = buildRequestRecord({\n      requestType: 'new_registration',\n      status: 'draft',\n      approvalStatus: 'draft',\n      fullName: '',\n      company: '',\n      noteLines: ['source=telegram_bot', 'registration_started_from_text=true'],\n      extra: {\n        reg_step: 'awaiting_company',\n        draft_full_name: implicitFullName,\n        draft_company: '',\n        approval_notified: 'FALSE'\n      }\n    });\n    const payload = buildAppendPayload(draftRecord, requestHeaders);\n    result.shouldWriteRegistration = true;\n    result.shouldAppendRegistration = true;\n    result.requestAppendUrl = payload.url;\n    result.requestAppendBody = payload.body;\n    result.regResponseText = `<b>Шаг 2 из 2</b>\\n\\nСпасибо! Теперь отправьте название вашей компании.\\n\\n<b>Имя:</b> ${htmlEscape(implicitFullName)}`;\n    result.regReplyMarkup = input.cancelRegistrationKeyboard;\n    return [{ json: result }];\n  }\n\n  if (input.existingRequestPending && action === 'reg') {\n    result.action = 'reg';\n    result.regResponseText = '<b>⏳ Заявка уже отправлена</b>\\n\\nМы уже получили вашу заявку. Пожалуйста, дождитесь проверки организаторов.';\n    result.regReplyMarkup = input.backKeyboard;\n    return [{ json: result }];\n  }\n\n  if (existingStep === 'awaiting_full_name') {\n    result.action = 'reg';\n    if (!isTextMessage) {\n      result.regResponseText = '<b>Шаг 1 из 2</b>\\n\\nПожалуйста, отправьте ваше имя и фамилию текстовым сообщением.';\n      result.regReplyMarkup = input.cancelRegistrationKeyboard;\n      return [{ json: result }];\n    }\n    const fullName = messageText.replace(/\\s+/g, ' ').trim();\n    if (fullName.length < 4) {\n      result.regResponseText = '<b>Имя слишком короткое</b>\\n\\nПожалуйста, укажите имя и фамилию полностью.';\n      result.regReplyMarkup = input.cancelRegistrationKeyboard;\n      return [{ json: result }];\n    }\n    const updatedRecord = {\n      ...existingRequest,\n      updated_at: new Date().toISOString(),\n      status: 'draft',\n      approval_status: 'draft',\n      reg_step: 'awaiting_company',\n      draft_full_name: fullName,\n      draft_company: '',\n      full_name: '',\n      company: '',\n      approval_notified: isTruthyFlag(getRowValue(existingRequest, ['approval_notified'])) ? 'TRUE' : 'FALSE'\n    };\n    const payload = buildUpdatePayload(updatedRecord, existingRowIndex, requestHeaders);\n    result.shouldWriteRegistration = true;\n    result.shouldUpdateRegistration = true;\n    result.requestUpdateUrl = payload.url;\n    result.requestUpdateBody = payload.body;\n    result.regResponseText = `<b>Шаг 2 из 2</b>\\n\\nСпасибо! Теперь отправьте название вашей компании.\\n\\n<b>Имя:</b> ${htmlEscape(fullName)}`;\n    result.regReplyMarkup = input.cancelRegistrationKeyboard;\n    return [{ json: result }];\n  }\n\n  if (existingStep === 'awaiting_company') {\n    result.action = 'reg';\n    if (!isTextMessage) {\n      result.regResponseText = '<b>Шаг 2 из 2</b>\\n\\nПожалуйста, отправьте название компании текстовым сообщением.';\n      result.regReplyMarkup = input.cancelRegistrationKeyboard;\n      return [{ json: result }];\n    }\n\n    const company = messageText.replace(/\\s+/g, ' ').trim();\n    if (company.length < 2) {\n      result.regResponseText = '<b>Название компании слишком короткое</b>\\n\\nПожалуйста, укажите компанию более полно.';\n      result.regReplyMarkup = input.cancelRegistrationKeyboard;\n      return [{ json: result }];\n    }\n\n    const fullName = draftFullName;\n    const fullNameKey = normalizeTextKey(fullName);\n    const companyKey = normalizeTextKey(company);\n\n    const duplicateParticipant = (input.participantRows || []).find(row => {\n      const rowFullName = normalizeTextKey(getRowValue(row, ['full_name', 'name']));\n      const rowCompany = normalizeTextKey(getRowValue(row, ['company', 'organization']));\n      const rowUsername = normalizeUsername(getRowValue(row, ['username', 'telegram_username', 'telegram']));\n      const rowUserId = normalizeNumberString(getRowValue(row, ['telegram_user_id', 'user_id']));\n      const rowChatId = normalizeNumberString(getRowValue(row, ['telegram_chat_id', 'chat_id']));\n      return Boolean(\n        (normalizeUsername(input.username) && rowUsername && rowUsername === normalizeUsername(input.username))\n        || (normalizeNumberString(input.userId) && rowUserId && rowUserId === normalizeNumberString(input.userId))\n        || (normalizeNumberString(input.chatId) && rowChatId && rowChatId === normalizeNumberString(input.chatId))\n        || (fullNameKey && companyKey && rowFullName === fullNameKey && rowCompany === companyKey)\n      );\n    }) || null;\n\n    const duplicateRequest = (input.requestRows || []).find(row => {\n      if (row.__rowIndex === existingRowIndex) return false;\n      const rowFullName = normalizeTextKey(getRowValue(row, ['full_name', 'draft_full_name', 'name']));\n      const rowCompany = normalizeTextKey(getRowValue(row, ['company', 'draft_company', 'organization']));\n      const rowUsername = normalizeUsername(getRowValue(row, ['telegram_username', 'username']));\n      const rowUserId = normalizeNumberString(getRowValue(row, ['telegram_user_id', 'user_id']));\n      const rowChatId = normalizeNumberString(getRowValue(row, ['telegram_chat_id', 'chat_id']));\n      return Boolean(\n        (normalizeUsername(input.username) && rowUsername && rowUsername === normalizeUsername(input.username))\n        || (normalizeNumberString(input.userId) && rowUserId && rowUserId === normalizeNumberString(input.userId))\n        || (normalizeNumberString(input.chatId) && rowChatId && rowChatId === normalizeNumberString(input.chatId))\n        || (fullNameKey && companyKey && rowFullName === fullNameKey && rowCompany === companyKey)\n      );\n    }) || null;\n\n    if (duplicateParticipant || duplicateRequest) {\n      if (duplicateParticipant && duplicateParticipant.__rowIndex) {\n        const participantRecord = buildParticipantRecord({\n          fullName,\n          company,\n          registered: String(getRowValue(duplicateParticipant, ['registered']) || 'FALSE').trim() || 'FALSE',\n          approvalNotified: 'FALSE',\n          baseRow: duplicateParticipant\n        });\n        const participantPayload = buildParticipantUpdatePayload(participantRecord, duplicateParticipant.__rowIndex, participantHeaders);\n        result.shouldWriteParticipant = true;\n        result.shouldUpdateParticipant = true;\n        result.participantUpdateUrl = participantPayload.url;\n        result.participantUpdateBody = participantPayload.body;\n        const recordForDuplicateParticipant = buildRequestRecord({\n          requestType: 'existing_participant_access',\n          status: 'pending',\n          approvalStatus: 'pending',\n          fullName,\n          company,\n          participantRowIndex: duplicateParticipant.__rowIndex,\n          noteLines: ['source=participant_sheet', 'duplicate_match_refresh=true']\n        });\n        result.shouldEnsureRequestSheet = !input.requestSheetExists;\n        result.shouldWriteRegistration = true;\n        result.shouldNotifyApproval = hasApprovalChat;\n        result.approvalNotificationText = buildNotificationText(recordForDuplicateParticipant, 'Запрос доступа существующего участника');\n        if (existingRowIndex) {\n          const payload = buildUpdatePayload({ ...existingRequest, ...recordForDuplicateParticipant }, existingRowIndex, requestHeaders);\n          result.shouldUpdateRegistration = true;\n          result.requestUpdateUrl = payload.url;\n          result.requestUpdateBody = payload.body;\n        } else {\n          const payload = buildAppendPayload(recordForDuplicateParticipant, requestHeaders);\n          result.shouldAppendRegistration = true;\n          result.requestAppendUrl = payload.url;\n          result.requestAppendBody = payload.body;\n        }\n        result.regResponseText = '<b>✅ Заявка отправлена</b>\\n\\nМы нашли вашу запись в списке участников, обновили Telegram-данные и отправили запрос модератору.';\n      } else {\n        if (existingRowIndex) {\n          const duplicateRecord = {\n            ...existingRequest,\n            updated_at: new Date().toISOString(),\n            status: 'duplicate',\n            approval_status: 'duplicate',\n            reg_step: '',\n            draft_company: company,\n            notes: [getRowValue(existingRequest, ['notes']), 'duplicate_detected=true'].filter(Boolean).join(' | ')\n          };\n          const payload = buildUpdatePayload(duplicateRecord, existingRowIndex, requestHeaders);\n          result.shouldWriteRegistration = true;\n          result.shouldUpdateRegistration = true;\n          result.requestUpdateUrl = payload.url;\n          result.requestUpdateBody = payload.body;\n        }\n        result.regResponseText = '<b>Похоже, заявка уже существует</b>\\n\\nМы нашли похожую запись в системе. Если вы считаете, что это ошибка, свяжитесь с организатором или модератором.';\n      }\n      result.regReplyMarkup = input.backKeyboard;\n      return [{ json: result }];\n    }\n\n    const record = buildRequestRecord({\n      requestType: 'new_registration',\n      status: 'pending',\n      approvalStatus: 'pending',\n      fullName,\n      company,\n      noteLines: ['source=telegram_bot', `language=${input.languageCode || ''}`],\n      extra: {\n        reg_step: '',\n        draft_full_name: fullName,\n        draft_company: company,\n        approval_notified: 'FALSE'\n      }\n    });\n\n    result.action = 'reg';\n    result.shouldEnsureRequestSheet = !input.requestSheetExists;\n    result.shouldWriteRegistration = true;\n    result.shouldNotifyApproval = hasApprovalChat;\n    result.approvalNotificationText = buildNotificationText(record, 'Новая регистрация');\n\n    const mergedRecord = {\n      ...existingRequest,\n      ...record,\n      status: 'pending',\n      approval_status: 'pending',\n      reg_step: '',\n      draft_full_name: fullName,\n      draft_company: company,\n      approval_notified: 'FALSE'\n    };\n    const payload = buildUpdatePayload(mergedRecord, existingRowIndex, requestHeaders);\n    result.shouldUpdateRegistration = true;\n    result.requestUpdateUrl = payload.url;\n    result.requestUpdateBody = payload.body;\n    const participantRecord = buildParticipantRecord({\n      fullName,\n      company,\n      registered: 'FALSE',\n      approvalNotified: 'FALSE'\n    });\n    if (input.participantRowIndex) {\n      const participantPayload = buildParticipantUpdatePayload(participantRecord, input.participantRowIndex, participantHeaders);\n      result.shouldWriteParticipant = true;\n      result.shouldUpdateParticipant = true;\n      result.participantUpdateUrl = participantPayload.url;\n      result.participantUpdateBody = participantPayload.body;\n    } else {\n      const participantPayload = buildParticipantAppendPayload(participantRecord, participantHeaders);\n      result.shouldWriteParticipant = true;\n      result.participantAppendUrl = participantPayload.url;\n      result.participantAppendBody = participantPayload.body;\n    }\n    result.regResponseText = '<b>✅ Заявка отправлена.</b>\\n\\nСпасибо за регистрацию. Ваша заявка принята и передана на модерацию.\\nПосле подтверждения вы получите уведомление в этом боте о регистрации.';\n    result.regReplyMarkup = input.backKeyboard;\n    return [{ json: result }];\n  }\n\n  if (action === 'reg') {\n    result.action = 'reg';\n    result.shouldEnsureRequestSheet = !input.requestSheetExists;\n\n    if (existingRowIndex) {\n      const resumedRecord = {\n        ...existingRequest,\n        updated_at: new Date().toISOString(),\n        status: 'draft',\n        approval_status: 'draft',\n        reg_step: existingStep || 'awaiting_full_name',\n        approval_notified: isTruthyFlag(getRowValue(existingRequest, ['approval_notified'])) ? 'TRUE' : 'FALSE'\n      };\n      const payload = buildUpdatePayload(resumedRecord, existingRowIndex, requestHeaders);\n      result.shouldWriteRegistration = true;\n      result.shouldUpdateRegistration = true;\n      result.requestUpdateUrl = payload.url;\n      result.requestUpdateBody = payload.body;\n      result.regResponseText = existingStep === 'awaiting_company'\n        ? `<b>Шаг 2 из 2</b>\\n\\nПожалуйста, отправьте название вашей компании.\\n\\n<b>Имя:</b> ${htmlEscape(draftFullName || '—')}`\n        : '<b>Шаг 1 из 2</b>\\n\\nПожалуйста, отправьте ваше имя и фамилию одним сообщением.';\n      result.regReplyMarkup = input.cancelRegistrationKeyboard;\n      return [{ json: result }];\n    }\n\n    const draftRecord = buildRequestRecord({\n      requestType: 'new_registration',\n      status: 'draft',\n      approvalStatus: 'draft',\n      fullName: '',\n      company: '',\n      noteLines: ['source=telegram_bot', 'registration_started=true'],\n      extra: {\n        reg_step: 'awaiting_full_name',\n        draft_full_name: '',\n        draft_company: '',\n        approval_notified: 'FALSE'\n      }\n    });\n    const payload = buildAppendPayload(draftRecord, requestHeaders);\n    result.shouldWriteRegistration = true;\n    result.shouldAppendRegistration = true;\n    result.requestAppendUrl = payload.url;\n    result.requestAppendBody = payload.body;\n    result.regResponseText = '<b>Шаг 1 из 2</b>\\n\\nПожалуйста, отправьте ваше имя и фамилию одним сообщением.';\n    result.regReplyMarkup = input.cancelRegistrationKeyboard;\n    return [{ json: result }];\n  }\n}\n\nif (existingStep && action === 'menu') {\n  result.action = 'reg';\n  result.regResponseText = existingStep === 'awaiting_company'\n    ? `<b>Шаг 2 из 2</b>\\n\\nПожалуйста, отправьте название компании или отмените регистрацию кнопкой ниже.\\n\\n<b>Имя:</b> ${htmlEscape(draftFullName || '—')}`\n    : '<b>Шаг 1 из 2</b>\\n\\nПожалуйста, отправьте ваше имя и фамилию или отмените регистрацию кнопкой ниже.';\n  result.regReplyMarkup = input.cancelRegistrationKeyboard;\n}\n\nreturn [{ json: result }];\n"
+      },
+      "id": "9526f39a-7a2a-4424-8e3f-711ca7ce2101",
+      "name": "Resolve Registration Session",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1420,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "6aef79f4-4b36-4d93-99e8-bedb1ded2d78",
+              "leftValue": "={{ $json.shouldEnsureRequestSheet }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "ee6256c6-9b67-4e8d-88b9-b0005c8accd7",
+      "name": "Need Request Sheet",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1660,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "method": "POST",
+        "url": "=https://sheets.googleapis.com/v4/spreadsheets/{{$json.config.spreadsheetId}}:batchUpdate",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ requests: [{ addSheet: { properties: { title: $json.selectedRequestSheetName } } }] }) }}",
+        "options": {}
+      },
+      "id": "45e5cd04-f5d9-4718-a156-ce0d8822fa33",
+      "name": "Create Request Sheet",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1900,
+        120
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "GOOGLE_SHEETS_CREDENTIAL_ID"
+        }
+      },
+      "settings": {
+        "alwaysOutputData": true,
+        "onError": "continueRegularOutput"
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "afc27467-121b-4cf5-8a75-07ec8b19461b",
+              "leftValue": "={{ $json.shouldWriteRegistration }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "c3bb012f-5ff6-4ac9-a248-cffca32a9b13",
+      "name": "Should Write Registration",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2140,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "933f4673-c93a-485a-9b28-892044bf22e7",
+              "leftValue": "={{ $json.shouldUpdateRegistration }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "7dab31ef-c560-4a8c-8c03-1846393a9c21",
+      "name": "Should Update Registration",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2380,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "method": "POST",
+        "url": "={{ $json.requestAppendUrl }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.requestAppendBody }}",
+        "options": {}
+      },
+      "id": "6ce733f9-356e-4f3f-862f-c73f1e00d8de",
+      "name": "Append Registration Request",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2620,
+        320
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "GOOGLE_SHEETS_CREDENTIAL_ID"
+        }
+      },
+      "settings": {
+        "alwaysOutputData": true,
+        "onError": "continueRegularOutput"
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "method": "PUT",
+        "url": "={{ $json.requestUpdateUrl }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.requestUpdateBody }}",
+        "options": {}
+      },
+      "id": "1f8b942b-d873-4ae7-95cb-6f34ce367d66",
+      "name": "Update Registration Request",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2620,
+        120
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "GOOGLE_SHEETS_CREDENTIAL_ID"
+        }
+      },
+      "settings": {
+        "alwaysOutputData": true,
+        "onError": "continueRegularOutput"
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f07e2bee-180b-45c0-be2e-19e59974621c",
+              "leftValue": "={{ $json.shouldNotifyApproval }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "f44223b4-5836-4303-a4be-2818e333edbf",
+      "name": "Should Notify Approval",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2860,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.telegram.org/bot{{$json.botToken}}/sendMessage",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $json.config.approvalChatId, text: $json.approvalNotificationText, parse_mode: \"HTML\", disable_web_page_preview: true }) }}",
+        "options": {}
+      },
+      "id": "8c9b4fb1-d2eb-4f0c-85a0-7a45dc3e8117",
+      "name": "Notify Approval Chat",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3100,
+        120
+      ],
+      "settings": {
+        "alwaysOutputData": true,
+        "onError": "continueRegularOutput"
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "739f4044-0145-4c4b-8b12-86a757bb813d",
+              "leftValue": "={{ $json.isCallback }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "1546b58c-4af4-4a3f-bb83-7c208519b8fe",
+      "name": "Is Callback",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        460,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.telegram.org/bot{{$json.botToken}}/answerCallbackQuery",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ callback_query_id: $json.callbackQueryId }) }}",
+        "options": {}
+      },
+      "id": "bf2c6345-7ad7-43c2-b6bc-05db4e09230d",
+      "name": "Answer Callback Query",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        120
+      ],
+      "settings": {
+        "alwaysOutputData": true,
+        "onError": "continueRegularOutput"
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "0301be03-3397-4de3-9f6f-a3674188b06d",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "start",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "start"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "5fc771ac-b52b-4a15-9263-7b97bf7e9e9f",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "menu",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "menu"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "8fbd8523-d3e6-45b0-a2f2-68f88288bc0c",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "reg",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "reg"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c6b44202-2ec3-4470-a536-03f6f4d334b7",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "program",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "program"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "97c8bde6-7097-4211-9b43-f55c39e17102",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "transfer",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "transfer"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "a3099e97-45e3-4254-825a-b0a76fbe48d4",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "hotel",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "hotel"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "cd85bdf6-27b7-416e-965a-cee46cd11408",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "dresscode",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "dresscode"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "4cc61a95-35a0-45f1-9d84-c6a00f60bf5f",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "faq",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "faq"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "7cbe5720-ace6-47a2-bfbc-600f0c9ae37c",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "contacts",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "contacts"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "5e6e944a-5f51-4ce8-84b8-eebb6f1ad736",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "radio",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "radio"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "8e63295c-17c9-48a8-95f5-13eddb94d035",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "speaker_question",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "speaker_question"
+            }
+          ]
+        },
+        "looseTypeValidation": false,
+        "options": {}
+      },
+      "id": "9fb760ce-0e2d-44c3-9ebe-f57c2b819abd",
+      "name": "Route Action",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        1900,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "2e5e309a-48e9-492f-b5be-967ffd5fa68b",
+              "name": "chatId",
+              "value": "={{ $json.chatId }}",
+              "type": "string"
+            },
+            {
+              "id": "eb5cb506-a27b-4887-8a44-fdc7424e5b43",
+              "name": "botToken",
+              "value": "={{ $json.botToken }}",
+              "type": "string"
+            },
+            {
+              "id": "22becb19-e99c-4891-a888-1ea6936a21c9",
+              "name": "text",
+              "value": "={{ $json.text_start }}",
+              "type": "string"
+            },
+            {
+              "id": "f73d95bb-3c4e-4d4e-9c6d-8e7d90c98f06",
+              "name": "replyMarkup",
+              "value": "={{ $json.menuKeyboard }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "09701b19-a2be-4b0c-a043-20b158726fd5",
+      "name": "Set Start Response",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2140,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "37465a01-d2e5-4273-95a1-182860832ca9",
+              "name": "chatId",
+              "value": "={{ $json.chatId }}",
+              "type": "string"
+            },
+            {
+              "id": "930769ae-6b42-4d21-816a-ef3f2850ff93",
+              "name": "botToken",
+              "value": "={{ $json.botToken }}",
+              "type": "string"
+            },
+            {
+              "id": "91b21e8a-84fb-42cf-9ee7-430942f3136e",
+              "name": "text",
+              "value": "={{ $json.text_menu }}",
+              "type": "string"
+            },
+            {
+              "id": "96f00051-89b4-47ce-b40e-c321f1066b39",
+              "name": "replyMarkup",
+              "value": "={{ $json.menuKeyboard }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e5ceb5c9-c794-4dff-b142-15cae0f47eec",
+      "name": "Set Menu Response",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2140,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "28f5c0e3-aa82-406c-98b3-c712380c170a",
+              "name": "chatId",
+              "value": "={{ $json.chatId }}",
+              "type": "string"
+            },
+            {
+              "id": "77bf5c10-3c5f-469f-984d-e3a0730c8cfc",
+              "name": "botToken",
+              "value": "={{ $json.botToken }}",
+              "type": "string"
+            },
+            {
+              "id": "7c9a16a4-d3ea-4c89-b3c2-190cf40635af",
+              "name": "text",
+              "value": "={{ $json.regResponseText || $json.text_reg }}",
+              "type": "string"
+            },
+            {
+              "id": "58d021aa-3256-4aca-9792-6fb055af86f0",
+              "name": "replyMarkup",
+              "value": "={{ $json.regReplyMarkup || $json.defaultRegKeyboard || $json.backKeyboard }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "66efad5a-2d04-4203-8db8-5eb123cfdd50",
+      "name": "Set Reg Response",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2140,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1837109b-813d-4397-98cf-1e7c60c08c86",
+              "name": "chatId",
+              "value": "={{ $json.chatId }}",
+              "type": "string"
+            },
+            {
+              "id": "1bd472ff-d82e-4be3-8970-6a41efe52ce3",
+              "name": "botToken",
+              "value": "={{ $json.botToken }}",
+              "type": "string"
+            },
+            {
+              "id": "889b6ea0-fb13-479b-8670-3bccd87a055f",
+              "name": "text",
+              "value": "={{ $json.text_program }}",
+              "type": "string"
+            },
+            {
+              "id": "4f4ab563-02a2-4113-9519-486719e2cdfb",
+              "name": "replyMarkup",
+              "value": "={{ $json.backKeyboard }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "f8392554-519e-4b74-ac56-4ea22a180f8d",
+      "name": "Set Program Response",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2140,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f07d37da-0370-44ae-a475-42ac059f93e2",
+              "name": "chatId",
+              "value": "={{ $json.chatId }}",
+              "type": "string"
+            },
+            {
+              "id": "4c62b32e-76cb-46b8-a52c-445b4ce66f4e",
+              "name": "botToken",
+              "value": "={{ $json.botToken }}",
+              "type": "string"
+            },
+            {
+              "id": "c1bcaed1-2dde-4463-9dfa-910f6e233248",
+              "name": "text",
+              "value": "={{ $json.text_transfer }}",
+              "type": "string"
+            },
+            {
+              "id": "2662c1d0-581a-4c30-9a9a-f85a1a154701",
+              "name": "replyMarkup",
+              "value": "={{ $json.backKeyboard }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "c317da3e-4bb0-48a3-bf97-5e772de8fad0",
+      "name": "Set Transfer Response",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2140,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "54fc4a10-6a7d-42fc-abc4-057158b0ed1a",
+              "name": "chatId",
+              "value": "={{ $json.chatId }}",
+              "type": "string"
+            },
+            {
+              "id": "0bd39f96-522b-4e65-b6b8-b1d364511f30",
+              "name": "botToken",
+              "value": "={{ $json.botToken }}",
+              "type": "string"
+            },
+            {
+              "id": "7c9f2ac9-8ba9-48b1-8548-66ef8d0ba491",
+              "name": "text",
+              "value": "={{ $json.text_hotel }}",
+              "type": "string"
+            },
+            {
+              "id": "2e9c3724-3c6b-4fa2-b83d-a2c2b458b2b6",
+              "name": "replyMarkup",
+              "value": "={{ $json.backKeyboard }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "54d541b0-25af-41c2-8282-84249335c3a9",
+      "name": "Set Hotel Response",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2140,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ada192d9-95a4-4370-8aaf-267a236ed8c6",
+              "name": "chatId",
+              "value": "={{ $json.chatId }}",
+              "type": "string"
+            },
+            {
+              "id": "baf4af43-5dfe-4dfd-be14-42e89e876454",
+              "name": "botToken",
+              "value": "={{ $json.botToken }}",
+              "type": "string"
+            },
+            {
+              "id": "6bfdd4c3-2af2-4dc1-b93f-17cbf1f2d6ae",
+              "name": "text",
+              "value": "={{ $json.text_dresscode }}",
+              "type": "string"
+            },
+            {
+              "id": "87d56858-7eee-41b2-b5a8-8cf4403c4153",
+              "name": "replyMarkup",
+              "value": "={{ $json.backKeyboard }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "108586b7-1c89-4811-99ac-7097a07e9b5f",
+      "name": "Set Dresscode Response",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2140,
+        660
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a336c774-4cfd-449a-b36c-66af7dd3d559",
+              "name": "chatId",
+              "value": "={{ $json.chatId }}",
+              "type": "string"
+            },
+            {
+              "id": "c5487d87-5d37-4304-a407-12ae6b52bd01",
+              "name": "botToken",
+              "value": "={{ $json.botToken }}",
+              "type": "string"
+            },
+            {
+              "id": "dfb9ef07-f325-48fd-9200-a914db46973c",
+              "name": "text",
+              "value": "={{ $json.text_faq }}",
+              "type": "string"
+            },
+            {
+              "id": "812cb71e-11a9-402f-b39b-d0a2d59a6848",
+              "name": "replyMarkup",
+              "value": "={{ $json.backKeyboard }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "99804958-e01e-4886-9e40-df4a953cb65c",
+      "name": "Set Faq Response",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2140,
+        760
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "7299a688-a651-4b5b-a752-e294f925880f",
+              "name": "chatId",
+              "value": "={{ $json.chatId }}",
+              "type": "string"
+            },
+            {
+              "id": "1b2e749e-4d66-4869-8d5b-15a36de0bd75",
+              "name": "botToken",
+              "value": "={{ $json.botToken }}",
+              "type": "string"
+            },
+            {
+              "id": "39dabe48-12f6-40fc-8c1c-912b6e41f2c8",
+              "name": "text",
+              "value": "={{ $json.text_contacts }}",
+              "type": "string"
+            },
+            {
+              "id": "9b9d4b42-f031-4479-81cf-8767d0ab2ea6",
+              "name": "replyMarkup",
+              "value": "={{ $json.backKeyboard }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "33d9345e-f705-4124-b31d-fb2c0eb70ef1",
+      "name": "Set Contacts Response",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2140,
+        860
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.telegram.org/bot{{$json.botToken}}/sendMessage",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $json.chatId, text: $json.text, parse_mode: 'HTML', reply_markup: JSON.parse($json.replyMarkup), disable_web_page_preview: false }) }}",
+        "options": {}
+      },
+      "id": "b5eb385a-fea8-4880-80dd-79b81300b1f8",
+      "name": "Send Message",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2420,
+        500
+      ],
+      "settings": {
+        "alwaysOutputData": true,
+        "onError": "continueRegularOutput"
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "0d720c76-9402-4cf0-a9a0-e0b8f974fda2",
+              "name": "chatId",
+              "value": "={{ $json.chatId }}",
+              "type": "string"
+            },
+            {
+              "id": "d1b3e582-40ce-4c45-bb1b-864b7a06a32c",
+              "name": "botToken",
+              "value": "={{ $json.botToken }}",
+              "type": "string"
+            },
+            {
+              "id": "5ff48d8e-8de6-4bb6-b11e-ef245821ecda",
+              "name": "text",
+              "value": "={{ $json.text_radio }}",
+              "type": "string"
+            },
+            {
+              "id": "77afd19c-7945-4102-afeb-288390bf8392",
+              "name": "replyMarkup",
+              "value": "={{ $json.backKeyboard }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "2e3ce08b-b4ca-40cd-9725-39dbd44185ff",
+      "name": "Set Radio Response",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2140,
+        960
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "id": "38de5a87-232d-4188-86c2-09ebc25c0dcc",
+      "name": "Approval Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        460,
+        760
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "method": "GET",
+        "url": "=https://sheets.googleapis.com/v4/spreadsheets/1C9bLSAKgPUvuh8Tn3ZZE3hkxbRyAkLXQ2HjyEdi-Sfg?fields=sheets.properties",
+        "options": {}
+      },
+      "id": "bf4aabe1-66ef-4f40-8783-69f49776a085",
+      "name": "Get Spreadsheet Metadata (Approval Poll)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        760
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "GOOGLE_SHEETS_CREDENTIAL_ID"
+        }
+      },
+      "settings": {
+        "alwaysOutputData": true,
+        "onError": "continueRegularOutput"
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const metadata = $json || {};\n\nconst config = {\n  spreadsheetId: '1C9bLSAKgPUvuh8Tn3ZZE3hkxbRyAkLXQ2HjyEdi-Sfg',\n  primarySheetName: 'Участники',\n  fallbackSheetNames: ['Participants'],\n  requestSheetName: 'Регистрации',\n  requestFallbackSheetNames: ['Registrations', 'Registration Requests']\n};\n\nconst sheets = Array.isArray(metadata.sheets) ? metadata.sheets : [];\nconst availableTitles = sheets\n  .map(sheet => sheet?.properties?.title)\n  .filter(Boolean);\n\nconst participantCandidates = [config.primarySheetName, ...config.fallbackSheetNames];\nconst selectedParticipantSheetName = participantCandidates.find(candidate => availableTitles.includes(candidate))\n  || availableTitles[0]\n  || config.primarySheetName;\n\nconst requestCandidates = [config.requestSheetName, ...config.requestFallbackSheetNames];\nconst selectedRequestSheetName = requestCandidates.find(candidate => availableTitles.includes(candidate))\n  || availableTitles.find(title => title !== selectedParticipantSheetName)\n  || config.requestSheetName;\n\nfunction quoteSheetTitle(title) {\n  const safeTitle = String(title || '').replace(/'/g, \"''\");\n  return `'${safeTitle}'`;\n}\n\nfunction encodeA1Range(range) {\n  return encodeURIComponent(range).replace(/'/g, '%27');\n}\n\nconst participantRange = `${quoteSheetTitle(selectedParticipantSheetName)}!A:Z`;\nconst requestRange = `${quoteSheetTitle(selectedRequestSheetName)}!A:Z`;\nconst readUrl = `https://sheets.googleapis.com/v4/spreadsheets/${config.spreadsheetId}/values:batchGet?ranges=${encodeA1Range(participantRange)}&ranges=${encodeA1Range(requestRange)}`;\n\nreturn [{\n  json: {\n    spreadsheetId: config.spreadsheetId,\n    availableSheetNames: availableTitles,\n    selectedParticipantSheetName,\n    selectedRequestSheetName,\n    participantRange,\n    requestRange,\n    readUrl,\n    requestSheetExists: availableTitles.includes(selectedRequestSheetName)\n  }\n}];\n"
+      },
+      "id": "718b4c6f-83d3-4d6a-b182-6de14615aff0",
+      "name": "Build Approval Poll Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        940,
+        760
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "method": "GET",
+        "url": "={{ $json.readUrl }}",
+        "options": {}
+      },
+      "id": "a88cc20b-f56d-43f4-9174-394624197d5a",
+      "name": "Read Approval Sheet Values",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1180,
+        760
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "GOOGLE_SHEETS_CREDENTIAL_ID"
+        }
+      },
+      "settings": {
+        "alwaysOutputData": true,
+        "onError": "continueRegularOutput"
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const participantHeaderOrder = ['username','registered','full_name','company','flight_out','flight_back','ground_transfer','car_almaty','car_oskemen_ridder','hotel','room','telegram_user_id','telegram_chat_id','telegram_username','approval_notified'];\nconst requestHeaderOrder = ['request_id','created_at','updated_at','request_type','status','approval_status','telegram_user_id','telegram_chat_id','telegram_username','full_name','company','participant_row','reg_step','draft_full_name','draft_company','approval_notified','notes'];\n\nconst sheetRequest = $('Build Approval Poll Request').item.json;\nconst valuesResponse = $json || {};\n\nfunction quoteSheetTitle(title) {\n  const safeTitle = String(title || '').replace(/'/g, \"''\");\n  return `'${safeTitle}'`;\n}\n\nfunction encodeA1Range(range) {\n  return encodeURIComponent(range).replace(/'/g, '%27');\n}\n\nfunction normalizeUsername(value) {\n  return String(value || '').trim().replace(/^@/, '').toLowerCase();\n}\n\nfunction normalizeNumberString(value) {\n  if (value === null || value === undefined || value === '') return '';\n  return String(value).trim();\n}\n\nfunction normalizeKey(value) {\n  return String(value || '')\n    .trim()\n    .toLowerCase()\n    .replace(/ё/g, 'е')\n    .replace(/[^a-zа-я0-9]+/gi, '_')\n    .replace(/^_+|_+$/g, '');\n}\n\nfunction normalizeTextKey(value) {\n  return String(value || '')\n    .trim()\n    .toLowerCase()\n    .replace(/\\s+/g, ' ');\n}\n\nfunction isTruthyFlag(value) {\n  return ['TRUE', '1', 'YES', 'Y', 'ДА', 'APPROVED', 'COMPLETE', 'COMPLETED'].includes(String(value || '').trim().toUpperCase());\n}\n\nfunction rowsFromRange(rangePayload, fallbackHeaders = []) {\n  const values = Array.isArray(rangePayload?.values) ? rangePayload.values : [];\n  if (!values.length) return { headers: Array.isArray(fallbackHeaders) ? fallbackHeaders : [], rows: [] };\n  const maxLength = Math.max(\n    Array.isArray(fallbackHeaders) ? fallbackHeaders.length : 0,\n    ...values.map(row => Array.isArray(row) ? row.length : 0)\n  );\n  const headers = Array.from({ length: maxLength }, (_, index) => {\n    const rawHeader = values[0][index];\n    const fallbackHeader = Array.isArray(fallbackHeaders) ? fallbackHeaders[index] : '';\n    return String(rawHeader || fallbackHeader || `column_${index + 1}`).trim();\n  });\n  const normalizedHeaders = headers.map(header => normalizeKey(header));\n  const rows = values.slice(1).map((row, index) => {\n    const mapped = {};\n    headers.forEach((header, i) => { mapped[header] = row[i] ?? ''; });\n    normalizedHeaders.forEach((header, i) => {\n      if (header && !(header in mapped)) mapped[header] = row[i] ?? '';\n    });\n    mapped.__rowIndex = index + 2;\n    return mapped;\n  });\n  return { headers, rows };\n}\n\nfunction getRowValue(row, candidates) {\n  const safeRow = row || {};\n  for (const candidate of candidates) {\n    if (candidate in safeRow && safeRow[candidate] !== '') return safeRow[candidate];\n    const normalizedCandidate = normalizeKey(candidate);\n    if (normalizedCandidate in safeRow && safeRow[normalizedCandidate] !== '') return safeRow[normalizedCandidate];\n  }\n  return '';\n}\n\nfunction mapRecordToValues(headers, record) {\n  return headers.map(header => {\n    if (record[header] !== undefined) return record[header];\n    const normalizedHeader = normalizeKey(header);\n    return record[normalizedHeader] ?? '';\n  });\n}\n\nfunction columnLetter(index) {\n  let n = Number(index || 1);\n  let result = '';\n  while (n > 0) {\n    const rem = (n - 1) % 26;\n    result = String.fromCharCode(65 + rem) + result;\n    n = Math.floor((n - 1) / 26);\n  }\n  return result || 'A';\n}\n\nconst valueRanges = Array.isArray(valuesResponse.valueRanges) ? valuesResponse.valueRanges : [];\n\nfunction normalizeSheetTitle(value) {\n  return String(value || '').trim().replace(/^'/, '').replace(/'$/, '');\n}\n\nfunction getSheetTitleFromRange(rangeValue) {\n  const raw = String(rangeValue || '').trim();\n  const separatorIndex = raw.indexOf('!');\n  const title = separatorIndex >= 0 ? raw.slice(0, separatorIndex) : raw;\n  return normalizeSheetTitle(title);\n}\n\nfunction findRangePayload(sheetName, fallbackIndex = null) {\n  const normalizedSheetName = normalizeSheetTitle(sheetName);\n  const match = valueRanges.find(range => getSheetTitleFromRange(range.range) === normalizedSheetName);\n  if (match) return match;\n  return Number.isInteger(fallbackIndex) ? (valueRanges[fallbackIndex] || {}) : {};\n}\n\nconst participantRangePayload = findRangePayload(sheetRequest.selectedParticipantSheetName, 0);\nconst requestRangePayload = findRangePayload(sheetRequest.selectedRequestSheetName);\n\nconst participantData = rowsFromRange(participantRangePayload, participantHeaderOrder);\nconst requestData = rowsFromRange(requestRangePayload, requestHeaderOrder);\n\nconst requestHeaders = requestData.headers;\nconst participantHeaders = participantData.headers;\nif (!participantHeaders.length || !participantHeaders.some(header => normalizeKey(header) === 'approval_notified')) {\n  return [];\n}\n\nconst items = [];\nfor (const participant of participantData.rows) {\n  const registered = isTruthyFlag(getRowValue(participant, ['registered', 'is_registered'])) || isTruthyFlag(getRowValue(participant, ['approval_status', 'status']));\n  if (!registered) continue;\n\n  const participantRowIndex = String(participant.__rowIndex || '');\n  const participantUsername = normalizeUsername(getRowValue(participant, ['username', 'telegram_username', 'telegram']));\n  const participantUserId = normalizeNumberString(getRowValue(participant, ['telegram_user_id', 'user_id']));\n  const participantChatId = normalizeNumberString(getRowValue(participant, ['telegram_chat_id', 'chat_id']));\n  const participantFullName = normalizeTextKey(getRowValue(participant, ['full_name', 'name']));\n  const participantCompany = normalizeTextKey(getRowValue(participant, ['company', 'organization']));\n\n  if (isTruthyFlag(getRowValue(participant, ['approval_notified']))) continue;\n\n  const matchingRequests = requestData.rows\n    .filter(row => {\n      const rowParticipantRow = String(getRowValue(row, ['participant_row']) || '');\n      const rowUsername = normalizeUsername(getRowValue(row, ['telegram_username', 'username']));\n      const rowUserId = normalizeNumberString(getRowValue(row, ['telegram_user_id', 'user_id']));\n      const rowChatId = normalizeNumberString(getRowValue(row, ['telegram_chat_id', 'chat_id']));\n      const rowFullName = normalizeTextKey(getRowValue(row, ['full_name', 'draft_full_name', 'name']));\n      const rowCompany = normalizeTextKey(getRowValue(row, ['company', 'draft_company', 'organization']));\n      return Boolean(\n        (participantRowIndex && rowParticipantRow && rowParticipantRow === participantRowIndex)\n        || (participantUsername && rowUsername && rowUsername === participantUsername)\n        || (participantUserId && rowUserId && rowUserId === participantUserId)\n        || (participantChatId && rowChatId && rowChatId === participantChatId)\n        || (participantFullName && participantCompany && rowFullName === participantFullName && rowCompany === participantCompany)\n      );\n    })\n    .sort((a, b) => Number(b.__rowIndex || 0) - Number(a.__rowIndex || 0));\n\n  if (!matchingRequests.length) continue;\n  if (matchingRequests.some(row => isTruthyFlag(getRowValue(row, ['approval_notified'])))) continue;\n\n  const request = matchingRequests[0];\n  const chatId = normalizeNumberString(getRowValue(request, ['telegram_chat_id', 'chat_id'])) || participantChatId;\n  if (!chatId) continue;\n\n  const updatedParticipant = {\n    ...participant,\n    telegram_user_id: getRowValue(participant, ['telegram_user_id', 'user_id']) || getRowValue(request || {}, ['telegram_user_id', 'user_id']) || '',\n    telegram_chat_id: getRowValue(participant, ['telegram_chat_id', 'chat_id']) || getRowValue(request || {}, ['telegram_chat_id', 'chat_id']) || '',\n    telegram_username: getRowValue(participant, ['telegram_username']) || getRowValue(request || {}, ['telegram_username', 'username']) || participantUsername,\n    approval_notified: 'TRUE'\n  };\n\n  const updatedRequest = {\n    ...request,\n    updated_at: new Date().toISOString(),\n    status: 'approved',\n    approval_status: 'approved',\n    approval_notified: 'TRUE',\n    reg_step: ''\n  };\n\n  const rowIndex = participant.__rowIndex;\n  const range = `${quoteSheetTitle(sheetRequest.selectedParticipantSheetName)}!A${rowIndex}:${columnLetter(Math.max(participantHeaders.length, 1))}${rowIndex}`;\n  const requestRowIndex = request.__rowIndex;\n  const requestRange = `${quoteSheetTitle(sheetRequest.selectedRequestSheetName)}!A${requestRowIndex}:${columnLetter(Math.max(requestHeaders.length, 1))}${requestRowIndex}`;\n  items.push({\n    json: {\n      botToken: '8372965745:AAFR8EUfge9T3Jt7iiW0HeGsyTZUX3IMLcw',\n      chatId,\n      text: '<b>✅ Регистрация подтверждена</b>\\n\\nВаша регистрация успешно подтверждена.\\nТеперь вам доступна полная информация по мероприятию в этом боте.',\n      replyMarkup: {\n        inline_keyboard: [\n          [{ text: '← Главное меню', callback_data: 'menu' }]\n        ]\n      },\n      participantUpdateUrl: `https://sheets.googleapis.com/v4/spreadsheets/${sheetRequest.spreadsheetId}/values/${encodeA1Range(range)}?valueInputOption=USER_ENTERED`,\n      participantUpdateBody: JSON.stringify({ values: [mapRecordToValues(participantHeaders, updatedParticipant)] }),\n      requestUpdateUrl: `https://sheets.googleapis.com/v4/spreadsheets/${sheetRequest.spreadsheetId}/values/${encodeA1Range(requestRange)}?valueInputOption=USER_ENTERED`,\n      requestUpdateBody: JSON.stringify({ values: [mapRecordToValues(requestHeaders, updatedRequest)] })\n    }\n  });\n}\n\nreturn items;\n"
+      },
+      "id": "18e7320b-f25a-4e30-8a9a-92900daf909f",
+      "name": "Resolve Approval Notifications",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1420,
+        760
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.telegram.org/bot{{$json.botToken}}/sendMessage",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $json.chatId, text: $json.text, parse_mode: \"HTML\", disable_web_page_preview: true, reply_markup: $json.replyMarkup || undefined }) }}",
+        "options": {}
+      },
+      "id": "0614d9af-e49c-4cde-8f0c-784d90a558f4",
+      "name": "Send Approval Confirmation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1660,
+        700
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "method": "PUT",
+        "url": "={{ $json.participantUpdateUrl }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.participantUpdateBody }}",
+        "options": {}
+      },
+      "id": "80ce2449-2823-45f4-b821-ffc92b1d0e43",
+      "name": "Mark Approval Notified",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1900,
+        700
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "GOOGLE_SHEETS_CREDENTIAL_ID"
+        }
+      },
+      "settings": {
+        "alwaysOutputData": true,
+        "onError": "continueRegularOutput"
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "method": "PUT",
+        "url": "={{ $json.requestUpdateUrl }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.requestUpdateBody }}",
+        "options": {}
+      },
+      "id": "a53bcfdb-79cd-4529-a9d1-req-notified",
+      "name": "Mark Request Approval Notified",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1900,
+        820
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "GOOGLE_SHEETS_CREDENTIAL_ID"
+        }
+      },
+      "settings": {
+        "alwaysOutputData": true,
+        "onError": "continueRegularOutput"
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "64231816-7204-48f9-8d60-1812f08eb7e5",
+              "leftValue": "={{ $json.shouldWriteParticipant }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "daef58e7-8316-4dbf-9d93-c46499ad1fb7",
+      "name": "Should Write Participant",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1660,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ce257491-9955-4799-8076-cb778c411f36",
+              "leftValue": "={{ $json.shouldUpdateParticipant }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "585a1357-28c9-4e7d-965d-bcca95779896",
+      "name": "Should Update Participant",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1900,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "method": "PUT",
+        "url": "={{ $json.participantUpdateUrl }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.participantUpdateBody }}",
+        "options": {}
+      },
+      "id": "f04678fc-02e0-42b6-ac39-ed158e3d251d",
+      "name": "Update Participant Row",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2140,
+        380
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "GOOGLE_SHEETS_CREDENTIAL_ID"
+        }
+      },
+      "settings": {
+        "alwaysOutputData": true,
+        "onError": "continueRegularOutput"
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "method": "POST",
+        "url": "={{ $json.participantAppendUrl }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.participantAppendBody }}",
+        "options": {}
+      },
+      "id": "9c8d370a-aa1c-46b5-a398-0012160502ce",
+      "name": "Append Participant Row",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2140,
+        540
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "GOOGLE_SHEETS_CREDENTIAL_ID"
+        }
+      },
+      "settings": {
+        "alwaysOutputData": true,
+        "onError": "continueRegularOutput"
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "0d720c76-9402-4cf0-a9a0-e0b8f974fda2",
+              "name": "chatId",
+              "value": "={{ $json.chatId }}",
+              "type": "string"
+            },
+            {
+              "id": "d1b3e582-40ce-4c45-bb1b-864b7a06a32c",
+              "name": "botToken",
+              "value": "={{ $json.botToken }}",
+              "type": "string"
+            },
+            {
+              "id": "5ff48d8e-8de6-4bb6-b11e-ef245821ecda",
+              "name": "text",
+              "value": "={{ $json.text_speaker_question }}",
+              "type": "string"
+            },
+            {
+              "id": "77afd19c-7945-4102-afeb-288390bf8392",
+              "name": "replyMarkup",
+              "value": "={{ $json.backKeyboard }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ece7884b-7eb5-4ea9-8e06-a6147b69a371",
+      "name": "Set Speaker Question Response",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2140,
+        1060
+      ]
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Normalize Update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Update": {
+      "main": [
+        [
+          {
+            "node": "Is Callback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Callback": {
+      "main": [
+        [
+          {
+            "node": "Answer Callback Query",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get Spreadsheet Metadata",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Answer Callback Query": {
+      "main": [
+        [
+          {
+            "node": "Get Spreadsheet Metadata",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Spreadsheet Metadata": {
+      "main": [
+        [
+          {
+            "node": "Build Sheet Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Sheet Request": {
+      "main": [
+        [
+          {
+            "node": "Read Sheet Values",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Sheet Values": {
+      "main": [
+        [
+          {
+            "node": "Build Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Context": {
+      "main": [
+        [
+          {
+            "node": "Resolve Registration Session",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve Registration Session": {
+      "main": [
+        [
+          {
+            "node": "Need Request Sheet",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Route Action",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Should Write Participant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Need Request Sheet": {
+      "main": [
+        [
+          {
+            "node": "Create Request Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Should Write Registration",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Request Sheet": {
+      "main": [
+        [
+          {
+            "node": "Should Write Registration",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Write Registration": {
+      "main": [
+        [
+          {
+            "node": "Should Update Registration",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Should Update Registration": {
+      "main": [
+        [
+          {
+            "node": "Update Registration Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Append Registration Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Registration Request": {
+      "main": [
+        [
+          {
+            "node": "Should Notify Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append Registration Request": {
+      "main": [
+        [
+          {
+            "node": "Should Notify Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Notify Approval": {
+      "main": [
+        [
+          {
+            "node": "Notify Approval Chat",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Notify Approval Chat": {
+      "main": [
+        []
+      ]
+    },
+    "Route Action": {
+      "main": [
+        [
+          {
+            "node": "Set Start Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Set Menu Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Set Reg Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Set Program Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Set Transfer Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Set Hotel Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Set Dresscode Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Set Faq Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Set Contacts Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Set Radio Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Set Speaker Question Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Start Response": {
+      "main": [
+        [
+          {
+            "node": "Send Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Menu Response": {
+      "main": [
+        [
+          {
+            "node": "Send Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Reg Response": {
+      "main": [
+        [
+          {
+            "node": "Send Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Program Response": {
+      "main": [
+        [
+          {
+            "node": "Send Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Transfer Response": {
+      "main": [
+        [
+          {
+            "node": "Send Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Hotel Response": {
+      "main": [
+        [
+          {
+            "node": "Send Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Dresscode Response": {
+      "main": [
+        [
+          {
+            "node": "Send Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Faq Response": {
+      "main": [
+        [
+          {
+            "node": "Send Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Contacts Response": {
+      "main": [
+        [
+          {
+            "node": "Send Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Radio Response": {
+      "main": [
+        [
+          {
+            "node": "Send Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approval Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get Spreadsheet Metadata (Approval Poll)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Spreadsheet Metadata (Approval Poll)": {
+      "main": [
+        [
+          {
+            "node": "Build Approval Poll Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Approval Poll Request": {
+      "main": [
+        [
+          {
+            "node": "Read Approval Sheet Values",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Approval Sheet Values": {
+      "main": [
+        [
+          {
+            "node": "Resolve Approval Notifications",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve Approval Notifications": {
+      "main": [
+        [
+          {
+            "node": "Send Approval Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Approval Confirmation": {
+      "main": [
+        [
+          {
+            "node": "Mark Approval Notified",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Mark Request Approval Notified",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Write Participant": {
+      "main": [
+        [
+          {
+            "node": "Should Update Participant",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Should Update Participant": {
+      "main": [
+        [
+          {
+            "node": "Update Participant Row",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Append Participant Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Speaker Question Response": {
+      "main": [
+        [
+          {
+            "node": "Send Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "7880d9f5-0e5c-4b76-a7fc-b0339dd0b161",
+  "meta": {
+    "instanceId": "412ccd85-42a3-4831-80be-4f9551c223b9",
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
